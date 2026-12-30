@@ -1,0 +1,30 @@
+{
+  "name": "hometown-crm",
+  "version": "1.0.0",
+  "description": "A free, self-hosted CRM for local service businesses that use Wave for estimates and invoices.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "demo": "node --disable-warning=ExperimentalWarning scripts/demo.js",
+    "mcp": "node --disable-warning=ExperimentalWarning src/mcp.js",
+    "backup": "node --disable-warning=ExperimentalWarning scripts/backup.js",
+    "set-password": "node scripts/set-password.js",
+    "test": "node scripts/run-tests.js",
+    "gh:launch": "node scripts/gh-launch.js",
+    "gh:login": "node scripts/gh-login.js",
+    "gh:inspect": "node scripts/gh-inspect.js",
+    "gh:test": "node --disable-warning=ExperimentalWarning scripts/gh-test.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.1",
+    "express": "^5.3.0",
+    "imapflow": "^2.8.0",
+    "mailparser": "^3.12.0",
+    "nodemailer": "^10.2.0",
+    "playwright-core": "^1.64.1",
+    "zod": "^4.6.7"
+  }
+}
