@@ -2,10 +2,12 @@
 import path from 'node:path';
 import express from 'express';
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { loadConfig, ROOT } from './config.js';
 import * as crm from './crm.js';
 import { startWorker, syncSoon } from './worker.js';
 import * as setup from './setup.js';
+import { recordText } from './sync.js';
 import { planFollowUps, composeFollowUp, sendFollowUp, getSettings as getFollowUpSettings, saveSettings as saveFollowUpSettings } from './followups.js';
 import { draftInvoiceFromEstimate, setDocIgnored, recordAlternatePayment, listProducts, findOrCreateCustomer, createEstimate,
   composeDocMessage, sendDocs, acceptEstimate } from './wave-actions.js';
@@ -196,6 +198,16 @@ route('get', '/api/campaigns/:id/preview', (r) => crm.previewCampaign(Number(r.p
 route('post', '/api/campaigns/:id/launch', (r) => crm.launchCampaign(Number(r.params.id)));
 route('post', '/api/campaigns/:id/:action', (r) => crm.controlCampaign(Number(r.params.id), r.params.action));
 route('post', '/api/messages', (r) => crm.queueOne(r.body));
+// Texting by hand
+route('get', '/api/texts-to-send', () => crm.textsToSend());
+route('post', '/api/texts-to-send/:id', (r) => crm.resolveManualText(Number(r.params.id), r.body.sent === true));
+route('post', '/api/contacts/:id/reply', (r) => {
+  const contact = crm.getContact(Number(r.params.id));
+  const body = String(r.body.body ?? '').trim();
+  if (!contact?.phone) throw new Error('This contact has no phone number');
+  if (!body) throw new Error('Type what they said');
+  return recordText({ id: randomUUID(), phone: contact.phone, direction: 'in', body, at: new Date().toISOString(), source: 'manual' });
+});
 route('get', '/api/messages', (r) => crm.listMessages({
   campaign_id: r.query.campaign_id ? Number(r.query.campaign_id) : undefined,
   status: r.query.status || undefined, channel: r.query.channel || undefined,

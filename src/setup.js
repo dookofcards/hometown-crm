@@ -1,7 +1,7 @@
 // Everything behind the dashboard's Settings page: business details, connecting accounts,
 // and what's left to set up. Passwords and tokens go in; they are never sent back out.
 import fs from 'node:fs';
-import { loadConfig, saveConfig, writeJson, paths, loadWave, loadEmail, loadTwilio, smsReady, emailReady } from './config.js';
+import { loadConfig, saveConfig, writeJson, paths, loadWave, loadEmail, loadTwilio, smsReady, smsAutomatic, emailReady } from './config.js';
 import { business } from './business.js';
 import { db, kvSet } from './db.js';
 import { loadAuth } from './auth.js';
@@ -23,7 +23,7 @@ export function getSetup() {
     wave: wave && { businessName: wave.businessName },
     email: email && { user: email.user },
     twilio: twilio && { from: twilio.from },
-    sms: { provider: cfg.sms.provider, dryRun: cfg.sms.dryRun, ready: smsReady(cfg),
+    sms: { provider: cfg.sms.provider, dryRun: cfg.sms.dryRun, ready: smsReady(cfg), automatic: smsAutomatic(cfg),
       queued: db.prepare(`SELECT COUNT(*) n FROM messages WHERE channel = 'sms' AND status = 'queued'`).get().n },
     hasPassword: !!loadAuth(),
     // Texting and email are optional, so they don't hold up "done".
@@ -114,9 +114,8 @@ export async function connectTwilio({ accountSid, authToken, from }) {
 
 /** Switching service always goes back to test mode, so nothing is sent by surprise. */
 export function setSmsProvider(provider) {
-  if (!['none', 'twilio', 'grasshopper'].includes(provider)) throw new Error('Unknown texting service');
+  if (!['none', 'manual', 'twilio'].includes(provider)) throw new Error('Unknown texting service');
   if (provider === 'twilio' && !loadTwilio()) throw new Error('Connect Twilio first');
-  if (provider === 'grasshopper' && process.platform !== 'win32') throw new Error('Grasshopper texting only works on Windows');
   if (loadConfig().sms.provider !== provider) {
     saveConfig({ sms: { provider, dryRun: true } });
     kvSet('worker.sms', { state: 'unknown' });

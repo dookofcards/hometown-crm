@@ -3,9 +3,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as crm from '../src/crm.js';
 import { db } from '../src/db.js';
-import { ingestItem, isIgnored } from '../src/sync.js';
+import { recordText, isIgnored } from '../src/sync.js';
 import { wantsUnsubscribe, replyText } from '../src/email-inbox.js';
 import { hourIn, dayStartUtc, paths } from '../src/config.js';
+
+const ingestItem = (i) => recordText({ id: i.id, phone: i.otherNumber, direction: i.direction === 'Inbound' ? 'in' : 'out', body: i.body, at: i.timeStamp });
 
 test('runs against a throwaway database', () => {
   assert.notEqual(paths.db, undefined);
@@ -76,7 +78,7 @@ test('CSV import with name splitting, consent column and errors', () => {
   assert.deepEqual(joe.tags.sort(), ['a', 'b', 'csv']);
 });
 
-test('Grasshopper sync: STOP opts out once, START lifts it, bots are not leads', () => {
+test('incoming texts: STOP opts out once, START lifts it, bots are not leads', () => {
   const mk = (id, body, from = '+15555550050') => ({
     id, itemType: 'SMS', direction: 'Inbound', otherNumber: from, body, epochTime: String(Date.now()), timeStamp: new Date().toISOString(),
   });
@@ -561,4 +563,27 @@ test('leaving test mode can throw away texts written during it', async () => {
   const s = setup.setTestMode({ on: false, discard: true });
   assert.deepEqual([s.sms.dryRun, s.sms.queued], [false, 0]);
   setup.setTestMode({ on: true });
+});
+
+test('texting by hand: texts wait for the owner, then count as sent; STOP can be logged', async () => {
+  const { saveConfig } = await import('../src/config.js');
+  saveConfig({ sms: { provider: 'manual' } });
+  for (const m of crm.textsToSend()) crm.resolveManualText(m.id, false);
+  const id = crm.upsertContact({ first_name: 'Han', phone: '5555550350', sms_consent: true, consent_source: 'test' }).id;
+  const k = crm.createCampaign({ name: 'by hand', channel: 'sms', body: 'Hi {{first_name}}', contact_ids: [id] });
+  crm.launchCampaign(k.id);
+  const [m] = crm.textsToSend();
+  assert.match(m.body, /^Hi Han/);
+  crm.resolveManualText(m.id, true);
+  assert.equal(crm.getCampaign(k.id).status, 'done');
+  assert.equal(crm.campaignStats(k.id).sent, 1);
+  assert.throws(() => crm.resolveManualText(m.id, true), /no longer waiting/);
+
+  // An opt-out they typed in stops anything still waiting.
+  crm.queueOne({ channel: 'sms', contact_id: id, body: 'One more thing' });
+  assert.equal(recordText({ id: 'r1', phone: '+15555550350', direction: 'in', body: 'STOP', at: new Date().toISOString(), source: 'manual' }).optOut, '+15555550350');
+  assert.equal(crm.textsToSend().length, 0);
+  assert.equal(crm.status().sms_sync.state, 'manual');
+  saveConfig({ sms: { provider: 'twilio' } });
+  assert.throws(() => crm.resolveManualText(m.id, true), /automatically/);
 });

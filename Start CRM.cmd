@@ -23,7 +23,6 @@ if not exist node_modules (
   )
 )
 call npm run backup --silent
-call npm run gh:launch --silent -- --if-used
 set CRM_OPEN_BROWSER=1
 call npm start --silent
 pause

@@ -17,8 +17,6 @@ const ICONS = {
   sent: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
   sms: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z"/>',
   mms: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-8 9"/>',
-  call: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>',
-  voicemail: '<circle cx="6" cy="12" r="4"/><circle cx="18" cy="12" r="4"/><path d="M6 16h12"/>',
   email: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 6-10 7L2 6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
@@ -79,7 +77,7 @@ function avatar(name, cls = '') {
 const STAGE_LABEL = { lead: 'Lead', quoted: 'Quoted', booked: 'Booked', invoiced: 'Owes', paid: 'Paid', expired: 'Quote expired' };
 const stagePill = (s) => s ? `<span class="pill ${esc(s)}">${STAGE_LABEL[s] ?? esc(s)}</span>` : '';
 const kindIcon = (k) => `<span class="kind-ic ${esc(k)}">${icon(k === 'mms' ? 'mms' : k)}</span>`;
-const KIND_LABEL = { sms: 'Text', mms: 'Picture', call: 'Call', voicemail: 'Voicemail', email: 'Email' };
+const KIND_LABEL = { sms: 'Text', mms: 'Picture', email: 'Email' };
 
 // ---------------------------------------------------------------- API + feedback
 async function api(url, opts = {}) {
@@ -88,6 +86,14 @@ async function api(url, opts = {}) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { toast(j.error || `Request failed (${r.status})`, 'error'); throw new Error(j.error); }
   return j;
+}
+
+/** Texting by hand: take the owner to the text they just wrote. True if it did. */
+function goSendByHand(channel) {
+  if (!APP.manual || channel !== 'sms') return false;
+  closeContact(); toast('Text ready. Send it from your phone or app'); refreshStatus().catch(() => {});
+  if (pageName() === 'sent') route(); else location.hash = 'sent';
+  return true;
 }
 
 function toast(text, kind = '') {
@@ -166,17 +172,19 @@ window.addEventListener('hashchange', route);
 window.addEventListener('scroll', () => $('#topbar').classList.toggle('scrolled', window.scrollY > 4));
 $('#menuBtn').onclick = () => $('#sidebar').classList.toggle('on');
 
+const howTexts = () => (APP.manual ? 'It waits on the Sent page for you to send from your own phone or app.' : `Goes out within a minute or two (${APP.quiet} only).`);
 async function refreshStatus() {
   const s = await api('/api/status');
   if (s.timezone) TZ = s.timezone;
   const clock = (h) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
   APP = { business: s.business, sms: s.sms.state !== 'not_configured', email: s.email.state !== 'not_configured',
-    smsFrom: s.sms_provider === 'grasshopper' ? 'your Grasshopper number' : 'your Twilio number', emailFrom: 'your email address',
+    manual: s.sms_provider === 'manual', smsFrom: s.sms_provider === 'manual' ? 'your own phone or app' : 'your Twilio number', emailFrom: 'your email address',
     quiet: `${clock(s.quiet_hours.end)}–${clock(s.quiet_hours.start)}`, test: s.sms_dry_run };
   $('#brandName').textContent = s.business || 'Hometown CRM';
   $('#logout').hidden = !s.has_password;
-  const st = (x) => ({ ok: 'ok', dry_run: 'warn', not_configured: '', needs_login: 'bad', not_connected: 'bad', not_authorized: 'bad', error: 'bad' }[x?.state] ?? '');
-  const words = { not_authorized: 'not set up', not_configured: 'not set up', not_connected: 'disconnected', needs_login: 'logged out', dry_run: 'test mode', error: 'error', unknown: '…' };
+  if (counts.sent !== (s.texts_to_send || '')) { counts.sent = s.texts_to_send || ''; renderNav(); }
+  const st = (x) => ({ ok: 'ok', dry_run: 'warn', not_configured: '', manual: 'ok', not_connected: 'bad', not_authorized: 'bad', error: 'bad' }[x?.state] ?? '');
+  const words = { not_authorized: 'not set up', not_configured: 'not set up', not_connected: 'disconnected', manual: 'by hand', dry_run: 'test mode', error: 'error', unknown: '…' };
   const line = (label, x, when = true) => `<div title="${esc(x?.error ?? '')}"><span class="dot ${st(x)}"></span>${label}<span class="when">${x?.state === 'ok' ? (when && x.at ? fmtWhen(new Date(x.at).toISOString()) : 'ok') : esc(words[x?.state] ?? x?.state ?? '…')}</span></div>`;
   $('#health').innerHTML = `<div><span class="dot ${s.worker_running ? 'ok' : 'bad'}"></span>Sender<span class="when">${s.worker_running ? 'running' : 'stopped'}</span></div>`
     + line('Texting', s.sms_sync.state === 'ok' && s.sms_dry_run ? { state: 'dry_run' } : s.sms_sync) + line('Email', s.email.state === 'ok' ? s.email_sync : s.email) + line('Wave', s.wave_sync)
@@ -222,7 +230,7 @@ async function renderHome(token) {
       ${kpi('Owed to you', 'dollar', usd(money.totals.owed, false), `${money.owed.length} unpaid invoice${money.owed.length === 1 ? '' : 's'}`, '#money')}
       ${kpi('To invoice', 'file', usd(money.totals.booked_not_invoiced, false), `${money.booked_not_invoiced.length} booked job${money.booked_not_invoiced.length === 1 ? '' : 's'}`, '#money')}
       ${kpi('Open quotes', 'clock', usd(money.totals.open_quotes, false), `${money.open_quotes.length} waiting on customers`, '#pipeline')}
-      ${kpi('Waiting on you', 'inbox', String(reply.length), 'texts, voicemails, emails', '#inbox')}
+      ${kpi('Waiting on you', 'inbox', String(reply.length), 'texts and emails', '#inbox')}
       ${kpi('Paid, last 30 days', 'check', usd(money.totals.invoiced_paid_last_30_days, false), 'invoiced work', '#money')}
     </div>
     ${optReview.length ? `<div class="card" style="margin-bottom:16px"><div class="card-h"><h2>Check these replies</h2><span class="meta">people who may be asking you to stop texting</span></div><div class="card-b flush">
@@ -257,15 +265,15 @@ async function renderHome(token) {
 // ---------------------------------------------------------------- inbox
 let inboxFilter = 'waiting';
 async function renderInbox(token) {
-  const kinds = { all: '', texts: 'sms,mms', calls: 'call', voicemails: 'voicemail', emails: 'email' };
+  const kinds = { all: '', texts: 'sms,mms', emails: 'email' };
   const [reply, items] = await Promise.all([api('/api/needs-reply?days=30'),
     inboxFilter === 'waiting' ? Promise.resolve([]) : api(`/api/inbox?limit=200${kinds[inboxFilter] ? '&kinds=' + kinds[inboxFilter] : ''}`)]);
   if (token !== renderToken) return;
-  setTop('Inbox', 'New texts show up within 2 minutes, email replies within 5.');
+  setTop('Inbox', APP.manual ? 'Email replies show up within 5 minutes. Log texts you get from the customer\'s page.' : 'New texts show up within 2 minutes, email replies within 5.');
   const list = inboxFilter === 'waiting' ? reply : items;
   const chip = (k, label, n) => `<button class="chip ${inboxFilter === k ? 'on' : ''}" data-ifilter="${k}">${label}${n != null ? ` <span class="n">${n}</span>` : ''}</button>`;
   $('#page').innerHTML = `
-    <div class="chips" style="margin-bottom:14px">${chip('waiting', 'Waiting on you', reply.length)}${chip('all', 'Everything')}${chip('texts', 'Texts')}${chip('calls', 'Calls')}${chip('voicemails', 'Voicemails')}${chip('emails', 'Emails')}</div>
+    <div class="chips" style="margin-bottom:14px">${chip('waiting', 'Waiting on you', reply.length)}${chip('all', 'Everything')}${chip('texts', 'Texts')}${chip('emails', 'Emails')}</div>
     <div class="card"><div class="card-b flush">${list.length ? list.map((a) => `
       <div class="list-item" data-cid="${a.contact_id}">${kindIcon(a.kind)}
         <div class="body"><div class="t"><span class="nm">${esc(a.contact_name || a.company || fmtPhone(a.address))}</span>
@@ -384,14 +392,15 @@ async function followUp(docId, channel) {
       ${m.channel === 'email' ? `<label class="field"><span>Subject</span><input class="input" id="fuSubj" value="${esc(m.subject)}"></label>` : ''}
       <label class="field"><span>Message</span><textarea class="input" id="fuBody" style="min-height:200px" autofocus>${esc(m.body)}</textarea></label>
       ${m.channel === 'sms' && !c.sms_consent ? `<div class="row">${askButton('fuBody')}<span class="faint small">They aren't signed up for offers yet. A YES reply signs them up, with proof.</span></div>` : ''}
-      <p class="faint small" style="margin:0">${m.channel === 'sms' ? `Sent from ${APP.smsFrom} within a minute or two (${APP.quiet} only). "Reply STOP to opt out." is added.` : 'Sent from your email address. Your business address and an unsubscribe line are added at the bottom.'} Edit the wording above as you like.</p></div>
+      <p class="faint small" style="margin:0">${m.channel === 'sms' ? `${howTexts()} "Reply STOP to opt out." is added.` : 'Sent from your email address. Your business address and an unsubscribe line are added at the bottom.'} Edit the wording above as you like.</p></div>
     <div class="modal-f"><button class="btn" data-close>Cancel</button><button class="btn primary" id="fuGo">${icon('send')}Send ${m.channel === 'sms' ? 'text' : 'email'}</button></div>`, { wide: true });
   $('#fuSeg').onclick = (e) => { const b = e.target.closest('[data-ch]'); if (b && b.dataset.ch !== m.channel) followUp(docId, b.dataset.ch); };
   $('#fuGo').onclick = async () => {
     const btn = $('#fuGo'); btn.disabled = true; btn.textContent = 'Sending…';
     try {
       await api('/api/followups/send', { method: 'POST', body: { doc_id: docId, channel: m.channel, subject: $('#fuSubj')?.value, body: $('#fuBody').value } });
-      modal.close(); toast(`${isInv ? 'Reminder' : 'Follow-up'} ${m.channel === 'sms' ? 'text' : 'email'} queued to ${m.customer}`);
+      modal.close(); if (goSendByHand(m.channel)) return;
+      toast(`${isInv ? 'Reminder' : 'Follow-up'} ${m.channel === 'sms' ? 'text' : 'email'} queued to ${m.customer}`);
       if (current?.id === m.contact_id) openContact(m.contact_id, 'estimates');
       if (['money', 'home'].includes(pageName())) route();
     } catch { btn.disabled = false; btn.textContent = 'Send'; }
@@ -536,7 +545,7 @@ async function loadContactRows(append = false) {
   const rows = contacts.map((c) => `<tr class="click" data-cid="${c.id}">
     <td><div class="person">${avatar(displayName(c))}<div style="min-width:0"><div class="nm clip1">${esc(displayName(c))}</div><div class="sb clip1">${esc([c.company !== displayName(c) ? c.company : '', c.address].filter(Boolean).join(' · '))}</div></div></div></td>
     <td>${stagePill(c.stage)}</td><td class="nowrap">${esc(fmtPhone(c.phone))}</td><td class="hide-sm muted">${esc(c.email ?? '')}</td>
-    <td class="hide-sm">${c.tags.filter((t) => !['grasshopper', 'twilio', 'wave'].includes(t)).slice(0, 4).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</td>
+    <td class="hide-sm">${c.tags.filter((t) => !['twilio', 'manual', 'wave'].includes(t)).slice(0, 4).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</td>
     <td class="nowrap small">SMS ${consent(c.phone, c.sms_consent, c.sms_opt_out)} · Email ${consent(c.email, c.email_consent, c.email_opt_out)}</td></tr>`).join('');
   $('#ctable').innerHTML = append ? $('#ctable').innerHTML + rows : (rows || '<tr><td colspan="6" class="empty">No contacts match.</td></tr>');
   cstate.shown += contacts.length;
@@ -668,18 +677,36 @@ async function previewCampaign(id) {
 // ---------------------------------------------------------------- sent
 let sentFilter = '';
 async function renderSent(token) {
-  const list = await api(`/api/messages?limit=200${sentFilter ? '&status=' + sentFilter : ''}`);
+  const [list, waiting] = await Promise.all([api(`/api/messages?limit=200${sentFilter ? '&status=' + sentFilter : ''}`), APP.manual ? api('/api/texts-to-send') : []]);
   if (token !== renderToken) return;
   setTop('Sent', 'Everything the CRM sent or queued');
   const chip = (k, label) => `<button class="chip ${sentFilter === k ? 'on' : ''}" data-sfilter="${k}">${label}</button>`;
   const st = { sent: 'paid', failed: 'invoiced', queued: 'booked', sending: 'quoted', skipped: 'expired', cancelled: 'expired' };
-  $('#page').innerHTML = `<div class="chips" style="margin-bottom:14px">${chip('', 'All')}${chip('sent', 'Sent')}${chip('queued', 'Queued')}${chip('failed', 'Failed')}${chip('skipped', 'Skipped')}</div>
+  const outbox = waiting.length ? `<div class="card" style="margin-bottom:16px"><div class="card-h"><h2>Texts to send</h2><span class="meta">${waiting.length}</span>
+      <span class="right"><a class="small" href="https://voice.google.com/messages" target="_blank" rel="noopener">Open Google Voice ${icon('external')}</a></span></div><div class="card-b flush">
+    <p class="muted small" style="margin:0;padding:10px 16px">Send each one from your phone or texting app, then mark it sent. Only text people between ${APP.quiet} their time.</p>
+    ${waiting.map((m) => `<div class="list-item" data-text="${m.id}">${kindIcon('sms')}<div class="body"><div class="t"><span class="nm">${esc(m.contact_name || m.company || fmtPhone(m.to_addr))}</span><span class="faint small">${esc(fmtPhone(m.to_addr))}</span></div>
+      <div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(m.body)}</div>
+      <div class="row" style="margin-top:8px"><button class="btn sm" data-t="number">Copy number</button><button class="btn sm" data-t="body">Copy message</button>
+        <a class="btn ghost sm" href="sms:${esc(m.to_addr)}">Open texting app</a><span class="spacer"></span>
+        <button class="btn ghost sm" data-t="skip">Don't send</button><button class="btn primary sm" data-t="sent">${icon('check')}Mark sent</button></div></div></div>`).join('')}</div></div>` : '';
+  $('#page').innerHTML = `${outbox}<div class="chips" style="margin-bottom:14px">${chip('', 'All')}${chip('sent', 'Sent')}${chip('queued', 'Queued')}${chip('failed', 'Failed')}${chip('skipped', 'Skipped')}</div>
     <div class="card"><div class="card-b flush table-wrap"><table class="table"><thead><tr><th>To</th><th>Message</th><th>Status</th><th>When</th></tr></thead><tbody>
     ${list.map((m) => `<tr class="${m.contact_id ? 'click' : ''}" ${m.contact_id ? `data-cid="${m.contact_id}"` : ''}><td><div class="person">${kindIcon(m.channel)}<div><div class="nm">${esc(m.contact_name || '')}</div><div class="sb">${esc(m.to_addr)}</div></div></div></td>
       <td class="small"><div class="clip2" style="max-width:520px">${esc(m.subject ? m.subject + ' — ' : '')}${esc(m.body)}</div>${m.error ? `<div class="bad small clip1" style="max-width:520px">${esc(m.error)}</div>` : ''}</td>
       <td><span class="pill ${st[m.status] ?? 'plain'}">${esc(m.status)}</span></td><td class="muted nowrap">${fmtWhen(m.sent_at ?? m.created_at)}</td></tr>`).join('')
       || '<tr><td colspan="4" class="empty">Nothing here.</td></tr>'}</tbody></table></div></div>`;
-  $('#page').onclick = (e) => { const f = e.target.closest('[data-sfilter]'); if (f) { sentFilter = f.dataset.sfilter; route(); } };
+  $('#page').onclick = async (e) => {
+    const f = e.target.closest('[data-sfilter]'); if (f) { sentFilter = f.dataset.sfilter; return route(); }
+    const t = e.target.closest('[data-t]'); if (!t) return;
+    const m = waiting.find((x) => x.id === Number(t.closest('[data-text]').dataset.text));
+    if (t.dataset.t === 'number' || t.dataset.t === 'body') {
+      await navigator.clipboard.writeText(t.dataset.t === 'number' ? m.to_addr.replace(/^\+1/, '') : m.body);
+      return toast('Copied');
+    }
+    await api('/api/texts-to-send/' + m.id, { method: 'POST', body: { sent: t.dataset.t === 'sent' } });
+    toast(t.dataset.t === 'sent' ? 'Marked sent' : 'Removed'); await refreshStatus(); route();
+  };
 }
 
 // ---------------------------------------------------------------- contact slide-over
@@ -710,7 +737,7 @@ function renderContact({ contact: c, history, docs, consent, notes = [], jobs = 
         ${supplier ? `<button class="btn sm" data-sup-ask="${c.id}">${icon('send')}Ask for price</button>
         <button class="btn sm" data-sup-edit="${c.id}">${icon('truck')}Supplier info</button>` : `<button class="btn sm" data-job-new="${c.id}">${icon('calendar')}Job</button>
         <button class="btn sm" data-new-est="${c.id}">${icon('file')}New estimate</button>`}
-        <span class="spacer"></span>${c.tags.filter((t) => !['grasshopper', 'twilio', 'wave', 'supplier'].includes(t)).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
+        <span class="spacer"></span>${c.tags.filter((t) => !['twilio', 'manual', 'wave', 'supplier'].includes(t)).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
       </div>
       ${supplier ? `<div class="sup-strip small"><span class="pill plain">Supplier</span>${supplier.carries.map((m) => `<span class="tag">${esc(m)}</span>`).join('')}${supplier.delivers ? '<span class="muted">· delivers</span>' : ''}${supplier.hours ? `<span class="muted">· ${esc(supplier.hours)}</span>` : ''}${supplier.account_no ? `<span class="muted">· Acct ${esc(supplier.account_no)}</span>` : ''}</div>` : ''}
       ${pinnedHtml(notes)}
@@ -741,8 +768,7 @@ function activityHtml(c, history) {
       const label = h.src === 'crm' ? `Email sent${h.detail ? ' · ' + esc(h.detail) : ''}${h.source !== 'sent' ? ' · ' + esc(h.source) : ''}` : 'Email reply';
       return `${sep}<div class="event">${kindIcon('email')}<div style="min-width:0;flex:1"><div class="t">${label} <span class="faint small">${fmtTime(d)}</span></div><pre>${esc(h.src === 'crm' ? h.body : h.body + (h.detail ? '\n\n' + h.detail : ''))}</pre></div></div>`;
     }
-    const transcript = h.kind === 'call' && h.detail ? `<details><summary>Read transcript</summary><pre>${esc(h.detail.replace(/^\d+\.\d+ /gm, ''))}</pre></details>` : '';
-    return `${sep}<div class="event">${kindIcon(h.kind)}<div style="min-width:0;flex:1"><div class="t">${h.kind === 'voicemail' ? 'Voicemail' : 'Call'} <span class="faint small">${fmtTime(d)}</span></div><pre>${esc(h.body)}</pre>${transcript}</div></div>`;
+    return sep;
   }).join('');
   const canSms = APP.sms && c.phone && !c.sms_opt_out, canEmail = APP.email && c.email && !c.email_opt_out;
   return `<div class="convo" id="convo">${items || `<div class="empty">${icon('sms')}<div>No conversation yet.</div></div>`}</div>
@@ -751,11 +777,23 @@ function activityHtml(c, history) {
         <span class="faint small" id="chanNote"></span></div>
       <input class="input" id="cSubj" placeholder="Subject" ${canSms ? 'hidden' : ''}>
       <div class="row" style="align-items:flex-end;flex-wrap:nowrap"><textarea class="input" id="cBody" placeholder="Write a message…"></textarea><button class="btn primary" id="cSend">${icon('send')}Send</button></div>
+      ${APP.manual && c.phone ? '<div class="row"><button class="btn ghost sm" id="logReply">Log a text they sent</button></div>' : ''}
       ${canSms && !c.sms_consent && !c.tags.includes('supplier') ? `<div class="row" id="askRow">${askButton('cBody')}</div>` : ''}
     </div>` : '<div class="composer"><span class="faint small">No way to message this contact: no phone or email, they opted out, or texting and email aren\'t set up in Settings.</span></div>'}`;
 }
 
+function logReply(c) {
+  modal.open(`${modalHead('Log a text they sent', displayName(c))}<div class="modal-b"><label class="field"><span>What they said, word for word</span><textarea class="input" id="lrBody" style="min-height:100px" autofocus></textarea></label>
+      <p class="faint small" style="margin:8px 0 0">STOP opts them out. YES to your offers question saves their permission.</p></div>
+    <div class="modal-f"><button class="btn" data-close>Cancel</button><button class="btn primary" id="lrGo">Save</button></div>`);
+  $('#lrGo').onclick = async () => {
+    const out = await api(`/api/contacts/${c.id}/reply`, { method: 'POST', body: { body: $('#lrBody').value } });
+    modal.close(); toast(out.optOut ? 'Saved. They are opted out of texts' : out.consent ? 'Saved. They agreed to get offers' : 'Saved'); openContact(c.id, 'activity');
+  };
+}
+
 function wireComposer(c) {
+  if ($('#logReply')) $('#logReply').onclick = () => logReply(c);
   const seg = $('#chanSeg'); if (!seg) return;
   let ch = seg.querySelector('.on')?.dataset.ch;
   const note = () => { $('#chanNote').textContent = ch === 'sms' ? (c.tags.includes('supplier') ? `From ${APP.smsFrom} · supplier: no "Reply STOP" line` : c.sms_consent ? `From ${APP.smsFrom}` : `From ${APP.smsFrom} · no marketing consent on file`) : `From ${APP.emailFrom}`; $('#cSubj').hidden = ch !== 'email'; if ($('#askRow')) $('#askRow').hidden = ch !== 'sms'; };
@@ -765,6 +803,7 @@ function wireComposer(c) {
     const body = $('#cBody').value.trim(); if (!body) return;
     if (!(await confirmDialog(`Send this ${ch === 'sms' ? 'text' : 'email'}?`, `To <b>${esc(displayName(c))}</b> at ${esc(ch === 'sms' ? fmtPhone(c.phone) : c.email)}.`, { ok: 'Send' }))) return;
     await api('/api/messages', { method: 'POST', body: { channel: ch, contact_id: c.id, subject: $('#cSubj')?.value, body } });
+    if (goSendByHand(ch)) return;
     toast(`${ch === 'sms' ? 'Text' : 'Email'} queued. It goes out within a minute or two`); openContact(c.id, 'activity');
   };
 }
@@ -942,13 +981,14 @@ async function sendFlow(contactId, docIds, channel) {
       <label class="field"><span>Message</span><textarea class="input" id="sBody" style="min-height:230px" autofocus>${esc(m.body)}</textarea></label>
       ${m.asked ? `<p class="faint small" style="margin:0">The P.S. about deals is added once per person, so it won't be in their later texts. A YES reply signs them up, with proof. Delete it if you'd rather not ask.</p>` : ''}
       ${channel === 'sms' && !c.sms_consent && !m.asked ? `<div class="row">${askButton('sBody')}<span class="faint small">They aren't signed up for offers yet. A YES reply signs them up, with proof.</span></div>` : ''}
-      <p class="faint small" style="margin:0">${channel === 'sms' ? `Goes out within a minute or two (${APP.quiet} only). "Reply STOP to opt out." is added.` : 'Your address and an unsubscribe line are added at the bottom.'}</p></div>
+      <p class="faint small" style="margin:0">${channel === 'sms' ? `${howTexts()} "Reply STOP to opt out." is added.` : 'Your address and an unsubscribe line are added at the bottom.'}</p></div>
     <div class="modal-f"><button class="btn" data-close>Cancel</button><button class="btn primary" id="sGo">${icon('send')}Send ${channel === 'sms' ? 'text' : 'email'}</button></div>`, { wide: true });
   $('#sGo').onclick = async () => {
     const btn = $('#sGo'); btn.disabled = true; btn.textContent = 'Sending…';
     try {
       const r = await api('/api/wave/send', { method: 'POST', body: { contact_id: contactId, doc_ids: docIds, channel, subject: $('#sSubj')?.value, body: $('#sBody').value } });
-      modal.close(); toast(`${channel === 'sms' ? 'Text' : 'Email'} queued to ${r.to} with ${r.docs.join(', ')}`);
+      modal.close(); if (goSendByHand(channel)) return;
+      toast(`${channel === 'sms' ? 'Text' : 'Email'} queued to ${r.to} with ${r.docs.join(', ')}`);
       if (current?.id === contactId) openContact(contactId);
       if (['money', 'pipeline', 'home'].includes(pageName())) route();
     } catch { btn.disabled = false; btn.textContent = 'Send'; }
@@ -1284,7 +1324,7 @@ function supplierCard(s) {
     <div class="row" style="gap:6px">
       ${s.phone ? `<button class="btn sm" data-sup-ask="${s.id}" data-ch="sms" ${s.sms_opt_out ? 'disabled' : ''}>${icon('sms')}Text</button>` : ''}
       ${s.email ? `<button class="btn sm" data-sup-ask="${s.id}" data-ch="email">${icon('email')}Email</button>` : ''}
-      ${s.phone ? `<a class="btn sm" href="tel:${esc(s.phone)}" title="Calls with your default phone app">${icon('call')}Call</a>` : ''}
+      ${s.phone ? `<a class="btn sm" href="tel:${esc(s.phone)}" title="Calls with your default phone app">${icon('phone')}Call</a>` : ''}
       <span class="spacer"></span>
       ${s.website ? `<a class="btn ghost sm icon" href="${esc(/^https?:\/\//i.test(s.website) ? s.website : 'https://' + s.website)}" target="_blank" rel="noopener" title="Website">${icon('external')}</a>` : ''}
       <button class="btn ghost sm icon" data-sup-edit="${s.id}" title="Edit">${icon('edit')}</button>
@@ -1431,7 +1471,7 @@ function setupCard(s) {
     ['Your business details', s.done.business, 'Your name and address, used in messages and emails.'],
     ['Wave', s.done.wave, 'Brings in customers, estimates and invoices. Needs the Wave Pro plan.'],
     ['Email', s.done.email, 'Optional. Send and receive from your own address.'],
-    ['Texting', s.done.sms, 'Optional. Needs a Twilio or Grasshopper number.'],
+    ['Texting', s.done.sms, 'Optional. By hand from any phone or app, or automatic with Twilio.'],
   ];
   if (s.done.business && s.done.wave) return '';
   return `<div class="card" style="margin-bottom:16px"><div class="card-h"><h2>Finish setting up</h2><span class="right"><a href="#settings" class="small">Open Settings ${icon('arrow')}</a></span></div>
@@ -1442,7 +1482,7 @@ function setupCard(s) {
 async function renderSettings(token) {
   const s = await api('/api/setup');
   if (token !== renderToken) return;
-  setTop('Settings', 'Saved on this computer');
+  setTop('Settings', 'Saved on this computer', `<a class="btn" href="https://github.com/dookofcards/hometown-crm/blob/main/docs/connections.md" target="_blank" rel="noopener">${icon('external')}Setup guides</a>`);
   const b = s.business;
   const zones = [...new Set([s.timezone, ...(Intl.supportedValuesOf?.('timeZone') ?? []).filter((z) => z.startsWith('America/') || z === 'Pacific/Honolulu')])];
   const field = (label, name, value, extra = '') => `<label class="field"><span>${label}</span><input class="input" name="${name}" value="${esc(value ?? '')}" ${extra}></label>`;
@@ -1454,7 +1494,7 @@ async function renderSettings(token) {
 
   const texting = {
     none: '<p class="muted small" style="margin:0">Texting is off. Everything else works without it.</p>',
-    grasshopper: `<p class="muted small" style="margin:0">Uses the Grasshopper app on this computer (Windows only). The app must be open and signed in. After choosing it, close the CRM and start it again. This is an unofficial connection: Grasshopper doesn't support it and an app update can break it.</p>`,
+    manual: `<p class="muted small" style="margin:0">Works with Google Voice, your cell phone or any other texting app. The CRM writes each text and puts it on the <b>Sent</b> page. You copy it, send it yourself, and mark it sent. Replies don't come in by themselves: use <b>Log a text they sent</b> on the customer's page, which also records STOP. Google Voice doesn't allow bulk texting, so don't use this for large campaigns.</p>`,
     twilio: s.twilio ? connected('twilio', `Texting from <b>${esc(fmtPhone(s.twilio.from))}</b>`) : `<form data-setup="twilio" class="stack" style="gap:12px">
       <p class="muted small" style="margin:0">Twilio gives you a number the CRM can text from. It's a paid service. US numbers must be registered for business texting (A2P 10DLC) in Twilio before carriers deliver your texts. The two values below are on your ${link('https://console.twilio.com', 'Twilio Console')} home page.</p>
       <div class="form-grid">${field('Account SID', 'accountSid', '', 'autocomplete="off" required placeholder="AC…"')}${secret('Auth Token', 'authToken')}</div>
@@ -1485,10 +1525,10 @@ async function renderSettings(token) {
       <div class="form-grid" id="emServers" hidden>${field('Outgoing server (SMTP)', 'smtpHost', '')}${field('SMTP port', 'smtpPort', '465')}${field('Incoming server (IMAP)', 'imapHost', '')}${field('IMAP port', 'imapPort', '993')}</div>
       <div><button class="btn primary">Connect email</button></div></form>`)}
 
-    ${card('Texting', state(s.sms.ready, s.sms.ready ? (s.sms.dryRun ? 'Test mode' : 'On') : 'Optional'), `<div class="stack" style="gap:12px">
-      <div class="seg" id="smsSeg">${[['none', 'Off'], ['twilio', 'Twilio'], ['grasshopper', 'Grasshopper']].map(([k, l]) => `<button type="button" data-p="${k}" class="${s.sms.provider === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${card('Texting', state(s.sms.ready, s.sms.automatic ? (s.sms.dryRun ? 'Test mode' : 'On') : s.sms.ready ? 'By hand' : 'Optional'), `<div class="stack" style="gap:12px">
+      <div class="seg" id="smsSeg">${[['none', 'Off'], ['manual', 'By hand (Google Voice, cell phone…)'], ['twilio', 'Automatic (Twilio)']].map(([k, l]) => `<button type="button" data-p="${k}" class="${s.sms.provider === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div id="smsBody">${texting[s.sms.provider]}</div>
-      ${s.sms.ready ? `<div class="row"><label class="check"><input type="checkbox" id="testMode" ${s.sms.dryRun ? 'checked' : ''}>Test mode: prepare texts but don't send them</label></div>` : ''}</div>`)}
+      ${s.sms.automatic ? `<div class="row"><label class="check"><input type="checkbox" id="testMode" ${s.sms.dryRun ? 'checked' : ''}>Test mode: prepare texts but don't send them</label></div>` : ''}</div>`)}
 
     ${card('Wording', '', `<form data-setup="wording" class="stack" style="gap:12px">
       <label class="field"><span>Terms on new estimates</span><textarea class="input" name="estimateTerms" style="min-height:130px">${esc(s.estimateTerms)}</textarea></label>

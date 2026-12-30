@@ -36,25 +36,22 @@ tool('contacts_search', 'Search contacts by tag and/or free text (name, phone, e
   (a) => crm.listContacts(a), { readOnlyHint: true });
 
 tool('contact_history',
-  'Full history with one contact: texts, calls (with summaries; set include_transcripts for full call transcripts), voicemails, email replies, and messages the CRM sent. Newest first.',
-  { contact_id: z.number().int(), limit: z.number().int().max(500).optional(), include_transcripts: z.boolean().optional() },
-  ({ contact_id, limit, include_transcripts }) => {
+  'Full history with one contact: texts, email replies, and messages the CRM sent. Newest first.',
+  { contact_id: z.number().int(), limit: z.number().int().max(500).optional() },
+  ({ contact_id, limit }) => {
     const contact = crm.getContact(contact_id);
     if (!contact) throw new Error(`No contact ${contact_id}`);
-    const history = crm.contactHistory(contact_id, { limit }).map((h) => ({
-      ...h, detail: include_transcripts || h.kind === 'email' ? h.detail : h.detail ? `[${h.detail.length} chars; set include_transcripts]` : '',
-    }));
-    return { contact, history };
+    return { contact, history: crm.contactHistory(contact_id, { limit }) };
   }, { readOnlyHint: true });
 
 tool('inbox_recent',
-  'Recent incoming texts, calls, voicemails and email replies across all contacts (synced every few minutes). Use to see who reached out and what needs a reply.',
-  { kinds: z.array(z.enum(['sms', 'mms', 'call', 'voicemail', 'email'])).optional(),
+  'Recent incoming texts and email replies across all contacts (synced every few minutes). Use to see who reached out and what needs a reply.',
+  { kinds: z.array(z.enum(['sms', 'mms', 'email'])).optional(),
     since: z.string().optional().describe('ISO date/time, e.g. 2026-10-21'), limit: z.number().int().max(500).optional() },
-  (a) => crm.recentActivity(a).map(({ detail, ...r }) => ({ ...r, has_transcript: !!detail })), { readOnlyHint: true });
+  (a) => crm.recentActivity(a).map(({ detail, ...r }) => r), { readOnlyHint: true });
 
 tool('needs_reply',
-  'Who is waiting on us: contacts whose texts, voicemails or emails since our last reply still need an answer (thank-yous and reactions are ignored). Use to plan follow-ups.',
+  'Who is waiting on us: contacts whose texts or emails since our last reply still need an answer (thank-yous and reactions are ignored). Use to plan follow-ups.',
   { days: z.number().int().max(365).optional().describe('Look-back window, default 14') },
   ({ days }) => crm.needsReply({ days }).map(({ detail, ...r }) => r), { readOnlyHint: true });
 
@@ -255,7 +252,7 @@ tool('campaign_control', 'Pause, resume or cancel a campaign.',
 tool('campaigns_list', 'List campaigns with per-status message counts.', {}, () => crm.listCampaigns(), { readOnlyHint: true });
 
 tool('message_send_one',
-  'Queue a single text or email to a contact (by contact_id) or a raw phone/email address. Opt-outs and consent are respected.',
+  'Queue a single text or email to a contact (by contact_id) or a raw phone/email address. Opt-outs and consent are respected. If texting is set to "by hand", a text waits on the dashboard\'s Sent page for the owner to send.',
   { channel, contact_id: z.number().int().optional(), to: z.string().optional(), subject: z.string().optional(), body: z.string() },
   (a) => crm.queueOne(a));
 

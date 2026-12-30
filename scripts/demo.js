@@ -47,7 +47,7 @@ doc('invoice', 61, cam, 'VIEWED', 640, 640, 9, 'Repair drywall in hallway');
 doc('invoice', 60, dee, 'PAID', 975, 0, 12, 'Install new storm door');
 heard(eli, 'sms', 'Hi, do you fix fence gates? Ours won\'t latch.', 0.1);
 heard(ana, 'email', 'Question about the estimate', 0.4);
-heard(cam, 'call', 'Incoming call, 3 min', 2);
+heard(cam, 'sms', 'Got the invoice, thank you!', 2);
 jobs.saveJob({ contact_id: ben, title: 'Porch steps', date: ymd(2), time: '8am', days: 2, estimate_id: 'estimate-103', price: 3200, materials: '10 deck boards\n2 gallons exterior paint' });
 jobs.addNote({ contact_id: ben, body: 'Dog in the back yard. Use the side gate.', author: 'Sam' });
 suppliers.saveSupplier({ company: 'Main Street Lumber', phone: '5555550190', carries: 'Lumber, Paint, Fasteners', delivers: true });

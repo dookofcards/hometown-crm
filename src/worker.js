@@ -1,11 +1,12 @@
 // Background sender: pulls queued messages, enforces throttling, caps and quiet
 // hours, and hands them to the texting service or the connected mailbox.
 import { db, tx, kvGet, kvSet } from './db.js';
-import { loadConfig, hourIn, dayStartUtc, loadWave, smsReady, emailReady } from './config.js';
-import * as sms from './providers/sms.js';
-import { NotLoggedInError, NotConnectedError } from './providers/errors.js';
+import { loadConfig, hourIn, dayStartUtc, loadWave, smsAutomatic, emailReady } from './config.js';
+import { sendSms } from './providers/twilio.js';
+import { NotConnectedError } from './providers/errors.js';
 import { sendEmail } from './providers/email.js';
-import { syncSms } from './sync.js';
+import { syncTwilio } from './sync.js';
+import { finishCampaigns } from './crm.js';
 import { syncEmail } from './email-inbox.js';
 import { syncWave } from './wave-sync.js';
 import { runFollowUps } from './followups.js';
@@ -42,15 +43,10 @@ function claimNext(channel) {
   return claimed ? msg : null;
 }
 
-function finishCampaigns() {
-  db.prepare(`UPDATE campaigns SET status = 'done' WHERE status = 'sending' AND NOT EXISTS (
-    SELECT 1 FROM messages WHERE campaign_id = campaigns.id AND status IN ('queued','sending'))`).run();
-}
-
 async function tick(channel) {
   if (busy[channel] || Date.now() < nextAllowed[channel]) return;
   const cfg = loadConfig();
-  if (!(channel === 'sms' ? smsReady(cfg) : emailReady())) return;
+  if (!(channel === 'sms' ? smsAutomatic(cfg) : emailReady())) return;
   const ch = cfg[channel];
   if (channel === 'sms' && inQuietHours(cfg)) return;
   if (sentToday(channel, cfg.timezone) >= ch.dailyCap) return;
@@ -63,7 +59,7 @@ async function tick(channel) {
     if (!msg) return;
     log(`[${channel}] sending #${msg.id} to ${msg.to_addr}`);
     if (channel === 'sms') {
-      const r = await sms.sendSms(msg.to_addr, msg.body);
+      const r = await sendSms(msg.to_addr, msg.body);
       externalId = r.id ?? null;
       kvSet('worker.sms', { state: 'ok', at: Date.now() });
       if (r.dryRun) {
@@ -85,10 +81,9 @@ async function tick(channel) {
   } catch (e) {
     log(`[${channel}] error on #${msg?.id}: ${e.message}`);
     if (!msg) return;
-    if (e instanceof NotLoggedInError || e instanceof NotConnectedError) {
+    if (e instanceof NotConnectedError) {
       db.prepare(`UPDATE messages SET status = 'queued', attempts = attempts - 1, error = ? WHERE id = ?`).run(e.message, msg.id);
-      const state = e instanceof NotLoggedInError ? 'needs_login' : 'not_connected';
-      kvSet('worker.sms', { state, at: Date.now(), error: e.message });
+      kvSet('worker.sms', { state: 'not_connected', at: Date.now(), error: e.message });
       nextAllowed.sms = Date.now() + 120_000;
     } else if (e.noRetry || msg.attempts + 1 >= 3) {
       db.prepare(`UPDATE messages SET status = 'failed', error = ? WHERE id = ?`).run(e.message, msg.id);
@@ -110,16 +105,11 @@ let nextSync = 0;
 
 async function syncTick() {
   const cfg = loadConfig();
-  if (syncing || !cfg.sms.syncMinutes || Date.now() < nextSync || !smsReady(cfg)) return;
+  if (syncing || !cfg.sms.syncMinutes || Date.now() < nextSync || !smsAutomatic(cfg)) return;
   syncing = true;
   nextSync = Date.now() + cfg.sms.syncMinutes * 60_000;
   try {
-    const problem = await sms.syncProblem();
-    if (problem) {
-      kvSet('worker.sms_sync', { state: 'not_connected', at: Date.now(), error: problem });
-      return;
-    }
-    const r = await syncSms();
+    const r = await syncTwilio();
     if (r.undelivered) log(`[sync] ${r.undelivered} text(s) were not delivered; see Sent in the dashboard`);
     if (r.items || r.newContacts.length || r.optOuts.length || r.consents?.length) {
       log(`[sync] ${r.items} new items, ${r.newContacts.length} new leads${r.optOuts.length ? `, opted out: ${r.optOuts.join(', ')}` : ''}${r.consents?.length ? `, said YES to offers: ${r.consents.join(', ')}` : ''}${r.flagged?.length ? `, possible opt-out to review: ${r.flagged.join(', ')}` : ''}`);
@@ -180,7 +170,7 @@ function followUpTick() {
   // Only after texts, email and Wave have synced since startup, so replies, payments and
   // acceptances that came in while the CRM was off are known before anything is sent.
   const synced = (k) => { const v = kvGet(k); return v?.state === 'ok' && v.at > startedAt; };
-  if ((smsReady() && !synced('worker.sms_sync')) || (emailReady() && !synced('worker.email_sync')) || !loadWave() || !synced('worker.wave_sync')) return;
+  if ((smsAutomatic() && !synced('worker.sms_sync')) || (emailReady() && !synced('worker.email_sync')) || !loadWave() || !synced('worker.wave_sync')) return;
   nextFollowUps = Date.now() + 60 * 60_000;
   try {
     const { queued } = runFollowUps();
@@ -252,6 +242,5 @@ export function startWorker() {
     clearInterval(timer);
     // Release the lock so a restart can take over immediately.
     if (kvGet('worker.owner')?.pid === process.pid) kvSet('worker.owner', null);
-    await sms.close();
   };
 }

@@ -32,26 +32,26 @@ To look around first with made-up customers, run `npm install` and `npm run demo
 
 ## Connect your accounts
 
-Everything is under **Settings** in the CRM.
+Everything is under **Settings** in the CRM. The [connection guides](docs/connections.md) have step-by-step instructions for Wave, email, Google Voice, Twilio and other phone services.
 
 | Account | What you need |
 |---|---|
 | **Wave** | A Full Access token from [developer.waveapps.com](https://developer.waveapps.com). Your business needs to be on the Wave Pro plan. |
 | **Email** | Gmail, Yahoo or iCloud with an *app password* (not your normal password), or another provider's SMTP and IMAP servers. Outlook.com and Microsoft 365 mostly block this kind of sign-in. |
-| **Texting: Twilio** | A paid [Twilio](https://www.twilio.com) account with a number. US numbers must be registered for business texting (A2P 10DLC) or carriers won't deliver your texts. |
-| **Texting: Grasshopper** | The Grasshopper app, open and signed in on the same Windows computer. This is an unofficial connection that works through the app. Grasshopper doesn't support it, an update can break it, and you should check that their terms allow it for you. |
+| **Texting by hand** | Nothing to connect. Works with Google Voice, your cell phone or any texting app: the CRM writes the text, you send it and mark it sent. You log replies yourself. |
+| **Automatic texting: Twilio** | A paid [Twilio](https://www.twilio.com) account with a number. US numbers must be registered for business texting (A2P 10DLC) or carriers won't deliver your texts. |
 
 Create your own Wave token and don't share it with other businesses. It gives full access to your Wave account.
 
-Texting starts in **test mode**, which sends nothing. Turn it off in Settings when you're ready.
+Twilio texting starts in **test mode**, which sends nothing. Turn it off in Settings when you're ready.
 
 ## Texting and email rules
 
 The CRM has safeguards built in:
 
 - Marketing texts only go to people with recorded permission, along with how and when they agreed.
-- STOP, or plain words like "please stop texting me", opts someone out.
-- No texts go out between 9pm and 8am in your timezone. If you text people in other timezones, check the hour there yourself.
+- STOP, or plain words like "please stop texting me", opts someone out. When you text by hand, log their reply so the CRM knows.
+- No automatic texts go out between 9pm and 8am in your timezone. If you text people in other timezones, check the hour there yourself.
 - Marketing emails need your postal address and include a way to unsubscribe.
 
 These help, but you are responsible for following the law where you and your customers are. This is not legal advice.
@@ -77,12 +77,11 @@ Open the folder in [Claude Code](https://claude.com/claude-code) and approve the
 | Wave: error | Make a new token and reconnect Wave in Settings. |
 | Email: error | Make a new app password. Changing your email password cancels old ones. |
 | A text says "not registered for business texting" | Finish the A2P 10DLC registration in Twilio. |
-| Texting: disconnected (Grasshopper) | Close the CRM and start it again with `Start CRM.cmd`. |
 
 For anything else, [open an issue](https://github.com/dookofcards/hometown-crm/issues). Leave out customer details and logins.
 
 ## For developers
 
-Node, Express and SQLite, with no build step. `npm test` runs the tests against a temporary data folder. `CRM_DATA_DIR` points the CRM at a different data folder. The worker in `src/worker.js` does all sending and syncing; texting services are in `src/providers`.
+Node, Express and SQLite, with no build step. `npm test` runs the tests against a temporary data folder. `CRM_DATA_DIR` points the CRM at a different data folder. The worker in `src/worker.js` does all sending and syncing; outside services are in `src/providers`.
 
-Hometown CRM is an independent project, not affiliated with or endorsed by Wave, Twilio, Grasshopper or Google. [MIT license](LICENSE).
+Hometown CRM is an independent project, not affiliated with or endorsed by Wave, Twilio or Google. [MIT license](LICENSE).

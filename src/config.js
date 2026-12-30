@@ -18,8 +18,6 @@ export const paths = {
   wave: inData('wave.json'),
   email: inData('email.json'),
   twilio: inData('twilio.json'),
-  ghProfile: inData('grasshopper-profile'),
-  ghSnapshots: inData('grasshopper-snapshots'),
 };
 
 const defaults = {
@@ -40,7 +38,7 @@ const defaults = {
   // No texts between these hours in `timezone` (US rule: only 8am-9pm the recipient's time).
   quietHours: { start: 21, end: 8 },
   sms: {
-    provider: 'none', // none | twilio | grasshopper
+    provider: 'none', // none | twilio | manual (the owner sends each text from their own phone or app)
     requireConsent: true,
     optOutFooter: 'Reply STOP to opt out.',
     minDelaySec: 25,
@@ -71,32 +69,6 @@ const defaults = {
   },
   // Automatic follow-ups only go out between these hours. The rest is set in the dashboard.
   followUps: { hours: { start: 9, end: 17 } },
-  grasshopper: {
-    // "desktop" = attach to the installed Windows app; "web" = separate Edge profile
-    mode: 'desktop',
-    exePath: 'C:\\Program Files\\Grasshopper\\Grasshopper.exe',
-    debugPort: 9333,
-    url: 'https://webclient.ghuser.com/webclient/',
-    browserChannel: 'msedge',
-    headless: false,
-    // Playwright selectors, calibrated against the desktop app (webclient.ghuser.com).
-    // If Grasshopper changes its UI, recalibrate with `npm run gh:inspect`.
-    selectors: {
-      loggedInMarker: '#messages',
-      conversationsTab: '#messages',
-      conversationItem: '.conversation-item',
-      newMessageButton: '#new-conversation-btn',
-      recipientHeader: '.messages-right .conversation-details-header',
-      recipientChip: '.addressee-name',
-      chipRemove: '.ghicon-close-slim',
-      recipientInput: '#new-conversation-type-contact',
-      recipientConfirm: 'Enter',
-      messageInput: '#message-compose-input',
-      // The click handler is on the wrapper; clicking the inner icon is unreliable.
-      sendButton: '.messages-right .send-message',
-      threadBody: '#conversation-details-body-container',
-    },
-  },
 };
 
 function merge(base, over) {
@@ -158,5 +130,9 @@ export function requireWave() {
 
 export const emailReady = () => !!loadEmail();
 export function smsReady(cfg = loadConfig()) {
-  return cfg.sms.provider === 'grasshopper' || (cfg.sms.provider === 'twilio' && !!loadTwilio());
+  return cfg.sms.provider === 'manual' || smsAutomatic(cfg);
+}
+/** Texts are sent and read by the CRM itself, rather than by hand. */
+export function smsAutomatic(cfg = loadConfig()) {
+  return cfg.sms.provider === 'twilio' && !!loadTwilio();
 }

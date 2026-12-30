@@ -1,7 +1,7 @@
 // Shared CRM logic used by the MCP server, the dashboard API and the worker.
 import { db, tx, kvGet, kvSet } from './db.js';
 import { QUOTE_GRACE_DAYS } from './wave-sync.js';
-import { loadConfig, dayStartUtc, smsReady, emailReady, loadWave } from './config.js';
+import { loadConfig, dayStartUtc, smsReady, smsAutomatic, emailReady, loadWave } from './config.js';
 import { business, businessVars, emailFooter, requireBusinessName } from './business.js';
 
 // ---------- helpers ----------
@@ -485,6 +485,29 @@ export function queueOne({ channel, contact_id, to, subject = '', body }) {
   return { message_id: Number(id), to: addr, queued: true };
 }
 
+/** Marks campaigns with nothing left to send as done. */
+export function finishCampaigns() {
+  db.prepare(`UPDATE campaigns SET status = 'done' WHERE status = 'sending' AND NOT EXISTS (
+    SELECT 1 FROM messages WHERE campaign_id = campaigns.id AND status IN ('queued','sending'))`).run();
+}
+
+/** Sending by hand: texts waiting for the owner to send from their own phone or app, oldest first. */
+export function textsToSend() {
+  return db.prepare(`SELECT m.*, trim(c.first_name || ' ' || c.last_name) contact_name, c.company
+    FROM messages m LEFT JOIN contacts c ON c.id = m.contact_id LEFT JOIN campaigns k ON k.id = m.campaign_id
+    WHERE m.channel = 'sms' AND m.status = 'queued' AND (m.campaign_id IS NULL OR k.status = 'sending') ORDER BY m.id`).all();
+}
+
+/** The owner sent a waiting text themselves (sent = true), or decided not to. */
+export function resolveManualText(id, sent) {
+  if (loadConfig().sms.provider !== 'manual') throw new Error('Texts are sent automatically right now');
+  const r = db.prepare(`UPDATE messages SET status = ?, sent_at = CASE WHEN ? THEN datetime('now') END, error = ?
+                        WHERE id = ? AND channel = 'sms' AND status = 'queued'`).run(sent ? 'sent' : 'cancelled', sent ? 1 : 0, sent ? null : 'not sent', id);
+  if (!r.changes) throw new Error('That text is no longer waiting');
+  finishCampaigns();
+  return { ok: true };
+}
+
 export function listMessages({ campaign_id, status, channel, limit = 50 } = {}) {
   const where = [], params = [];
   if (campaign_id) { where.push('m.campaign_id = ?'); params.push(campaign_id); }
@@ -693,7 +716,8 @@ export function status() {
     business: business(cfg).name,
     sms_provider: cfg.sms.provider,
     sms: smsReady(cfg) ? kvGet('worker.sms', { state: 'unknown' }) : { state: 'not_configured' },
-    sms_sync: smsReady(cfg) ? kvGet('worker.sms_sync', { state: 'unknown' }) : { state: 'not_configured' },
+    sms_sync: smsAutomatic(cfg) ? kvGet('worker.sms_sync', { state: 'unknown' }) : { state: smsReady(cfg) ? 'manual' : 'not_configured' },
+    texts_to_send: cfg.sms.provider === 'manual' ? textsToSend().length : 0,
     email: emailReady() ? kvGet('worker.email', { state: 'unknown' }) : { state: 'not_configured' },
     email_sync: emailReady() ? kvGet('worker.email_sync', { state: 'unknown' }) : { state: 'not_configured' },
     wave_sync: loadWave() ? kvGet('worker.wave_sync', { state: 'unknown' }) : { state: 'not_configured' },
