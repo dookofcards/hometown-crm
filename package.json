@@ -1,7 +1,7 @@
 {
   "name": "hometown-crm",
   "version": "1.0.0",
-  "description": "A free, self-hosted CRM for local service businesses that use Wave for estimates and invoices.",
+  "description": "A free, self-hosted CRM for local service businesses on Wave Pro.",
   "type": "module",
   "private": true,
   "license": "MIT",

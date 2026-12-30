@@ -1,6 +1,6 @@
 # Hometown CRM
 
-A free CRM for local service businesses that use [Wave](https://www.waveapps.com) for estimates and invoices. It runs on your own computer, so your customer list stays with you.
+A free CRM for local service businesses on [Wave](https://www.waveapps.com)'s **Pro plan**. It runs on your own computer, so your customer list stays with you.
 
 ![The home page, with made-up customers](docs/home.png)
 
@@ -15,7 +15,7 @@ A free CRM for local service businesses that use [Wave](https://www.waveapps.com
 - Sends text and email campaigns to people who agreed to get them.
 - Keeps a list of suppliers you can ask for prices.
 
-Only Wave is needed. Email and texting are optional.
+You need a Wave Pro subscription. Email and texting are optional.
 
 ## Install
 
@@ -36,7 +36,7 @@ Everything is under **Settings** in the CRM.
 
 | Account | What you need |
 |---|---|
-| **Wave** | A Full Access token from [developer.waveapps.com](https://developer.waveapps.com). Wave may require a paid plan for this. |
+| **Wave** | A Full Access token from [developer.waveapps.com](https://developer.waveapps.com). Your business needs to be on the Wave Pro plan. |
 | **Email** | Gmail, Yahoo or iCloud with an *app password* (not your normal password), or another provider's SMTP and IMAP servers. Outlook.com and Microsoft 365 mostly block this kind of sign-in. |
 | **Texting: Twilio** | A paid [Twilio](https://www.twilio.com) account with a number. US numbers must be registered for business texting (A2P 10DLC) or carriers won't deliver your texts. |
 | **Texting: Grasshopper** | The Grasshopper app, open and signed in on the same Windows computer. This is an unofficial connection that works through the app. Grasshopper doesn't support it, an update can break it, and you should check that their terms allow it for you. |

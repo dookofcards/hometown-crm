@@ -1429,7 +1429,7 @@ async function askSuppliers({ ids = [], channel = 'auto', job = null } = {}) {
 function setupCard(s) {
   const steps = [
     ['Your business details', s.done.business, 'Your name and address, used in messages and emails.'],
-    ['Wave', s.done.wave, 'Brings in customers, estimates and invoices.'],
+    ['Wave', s.done.wave, 'Brings in customers, estimates and invoices. Needs the Wave Pro plan.'],
     ['Email', s.done.email, 'Optional. Send and receive from your own address.'],
     ['Texting', s.done.sms, 'Optional. Needs a Twilio or Grasshopper number.'],
   ];
@@ -1475,7 +1475,7 @@ async function renderSettings(token) {
       <ol class="muted small" style="margin:0;padding-left:18px"><li>Sign in at ${link('https://developer.waveapps.com', 'developer.waveapps.com')} with your Wave login.</li>
         <li>Create an application. Any name works; for the redirect address use <code>http://localhost:3600</code>.</li>
         <li>Open it, create a <b>Full Access token</b>, and paste it here.</li></ol>
-      <p class="faint small" style="margin:0">The token can read and change everything in your Wave account, so treat it like a password. Wave may require a paid plan for this.</p>
+      <p class="faint small" style="margin:0">The token can read and change everything in your Wave account, so treat it like a password. Your business needs to be on the Wave Pro plan.</p>
       ${secret('Full Access token', 'token')}<div data-choose></div><div><button class="btn primary">Connect Wave</button></div></form>`)}
 
     ${card('Email', state(s.email, s.email ? 'Connected' : 'Optional'), s.email ? connected('email', `Sending from <b>${esc(s.email.user)}</b>`) : `<form data-setup="email" class="stack" style="gap:12px">
